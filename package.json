@@ -1,14 +1,25 @@
+
 {
   "name": "discord-24-7-music-bot",
   "version": "1.0.0",
-  "description": "Discord music bot with Arabic one-letter commands and persistent voice connection",
+  "description": "Arabic Discord 24/7 Music Bot",
   "main": "index.js",
-  "scripts": { "start": "node index.js" },
-  "engines": { "node": ">=18.17.0" },
+  "scripts": {
+    "start": "node index.js"
+  },
+  "engines": {
+    "node": "22.x"
+  },
   "dependencies": {
-    "@discord-player/extractor": "4.5.1",
-    "discord-player": "6.7.1",
+    "discord-player": "7.2.0",
+    "discord-player-youtubei": "3.1.0",
     "discord.js": "14.18.0",
-    "dotenv": "16.4.7"
+    "discord-api-types": "^0.38.0",
+    "dotenv": "16.4.7",
+    "simple-ytdl-core": "latest",
+    "bgutils-js": "^4.0.0",
+    "googlevideo": "^4.0.0",
+    "@snazzah/davey": "latest",
+    "libsodium-wrappers": "latest"
   }
 }
