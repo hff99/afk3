@@ -1,3 +1,4 @@
+
 require("dotenv").config();
 
 const {
@@ -6,8 +7,10 @@ const {
   Partials,
   EmbedBuilder
 } = require("discord.js");
+
 const { Player } = require("discord-player");
-const { YoutubeiExtractor } = require("@discord-player/extractor");
+const { YoutubeExtractor } = require("discord-player-youtubei");
+
 const fs = require("node:fs");
 const path = require("node:path");
 
@@ -15,7 +18,7 @@ const TOKEN = process.env.DISCORD_TOKEN;
 const STATE_FILE = path.join(__dirname, "voice-state.json");
 
 if (!TOKEN) {
-  console.error("Missing DISCORD_TOKEN. Add it to your hosting environment variables.");
+  console.error("Missing DISCORD_TOKEN.");
   process.exit(1);
 }
 
@@ -35,13 +38,16 @@ const savedVoiceChannels = new Map();
 function loadState() {
   try {
     if (fs.existsSync(STATE_FILE)) {
-      const data = JSON.parse(fs.readFileSync(STATE_FILE, "utf8"));
+      const data = JSON.parse(
+        fs.readFileSync(STATE_FILE, "utf8")
+      );
+
       for (const [guildId, channelId] of Object.entries(data)) {
         savedVoiceChannels.set(guildId, channelId);
       }
     }
   } catch (error) {
-    console.error("Could not read voice-state.json:", error.message);
+    console.error("State loading error:", error);
   }
 }
 
@@ -52,7 +58,7 @@ function saveState() {
       JSON.stringify(Object.fromEntries(savedVoiceChannels), null, 2)
     );
   } catch (error) {
-    console.error("Could not save voice state:", error.message);
+    console.error("State saving error:", error);
   }
 }
 
@@ -73,12 +79,21 @@ async function ensurePlayerInChannel(message, voiceChannel) {
 
   if (existingQueue) {
     const currentChannelId = existingQueue.channel?.id;
+
     if (currentChannelId && currentChannelId !== voiceChannel.id) {
       await message.reply({
-        embeds: [replyEmbed("تنبيه", "أنا موجود في روم صوتي آخر. ادخل نفس الروم أو انقلني.", 0xf59e0b)]
+        embeds: [
+          replyEmbed(
+            "تنبيه",
+            "أنا موجود في روم صوتي آخر. ادخل نفس الروم أولًا.",
+            0xf59e0b
+          )
+        ]
       });
+
       return null;
     }
+
     return existingQueue;
   }
 
@@ -90,9 +105,15 @@ async function ensurePlayerInChannel(message, voiceChannel) {
 
 player.events.on("playerStart", (queue, track) => {
   const textChannel = queue.metadata?.channel;
+
   if (textChannel) {
     textChannel.send({
-      embeds: [replyEmbed("🎶 شغّال الآن", `**${track.title}**\nالمدة: \`${track.duration}\``)]
+      embeds: [
+        replyEmbed(
+          "🎶 شغّال الآن",
+          `**${track.title}**\nالمدة: \`${track.duration}\``
+        )
+      ]
     }).catch(() => {});
   }
 });
@@ -100,41 +121,52 @@ player.events.on("playerStart", (queue, track) => {
 player.events.on("error", (queue, error) => {
   console.error("Player error:", error);
 });
+
 player.events.on("playerError", (queue, error) => {
-  console.error("Track error:", error);
+  console.error("Track playback error:", error);
+
   const textChannel = queue?.metadata?.channel;
+
   if (textChannel) {
-    textChannel.send("صار خطأ أثناء تشغيل المقطع. جرّب رابطًا أو اسم أغنية آخر.").catch(() => {});
+    textChannel.send(
+      "تعذّر استخراج الصوت من هذا المقطع. جرّب أغنية أخرى."
+    ).catch(() => {});
   }
 });
 
 client.once("ready", async () => {
   console.log(`Logged in as ${client.user.tag}`);
+
   try {
-    await player.extractors.register(YoutubeiExtractor, {});
-    console.log("YouTube extractor loaded.");
+    await player.extractors.register(YoutubeExtractor, {});
+    console.log("YouTube extractor loaded successfully.");
   } catch (error) {
-    console.error("Extractor setup error:", error);
+    console.error("YouTube extractor registration failed:", error);
+    return;
   }
 
-  // Rejoin saved voice rooms after a restart. Hosting must keep voice-state.json.
   for (const [guildId, channelId] of savedVoiceChannels) {
     try {
       const guild = await client.guilds.fetch(guildId);
       const channel = await guild.channels.fetch(channelId);
+
       if (channel && channel.isVoiceBased()) {
-        player.nodes.create(guild, {
+        const queue = player.nodes.create(guild, {
           metadata: { channel: null },
           selfDeaf: false,
           leaveOnEmpty: false,
           leaveOnEnd: false,
           leaveOnStop: false
         });
-        await player.nodes.get(guildId).connect(channel);
-        console.log(`Rejoined voice channel ${channelId} in ${guildId}`);
+
+        await queue.connect(channel);
+
+        console.log(
+          `Rejoined voice channel ${channelId} in ${guildId}`
+        );
       }
     } catch (error) {
-      console.error(`Could not rejoin ${guildId}:`, error.message);
+      console.error(`Could not rejoin ${guildId}:`, error);
     }
   }
 });
@@ -146,23 +178,32 @@ client.on("messageCreate", async (message) => {
   const command = content[0];
   const query = content.slice(1).trim();
 
-  // ش = play/search, ط = stop, س = skip
   if (!["ش", "ط", "س"].includes(command)) return;
 
   const queue = player.nodes.get(message.guild.id);
 
+  // ش = تشغيل
   if (command === "ش") {
     if (!query) {
-      return message.reply("اكتب اسم الأغنية بعد حرف ش.\nمثال: `ش راشد الماجد المسافر`");
+      return message.reply(
+        "اكتب اسم الأغنية بعد حرف ش.\nمثال: `ش راشد الماجد المسافر`"
+      );
     }
 
     const voiceChannel = getVoiceChannel(message);
+
     if (!voiceChannel) {
-      return message.reply("ادخل روم صوتي أول، ثم اكتب أمر التشغيل.");
+      return message.reply(
+        "ادخل روم صوتي أول، ثم اكتب أمر التشغيل."
+      );
     }
 
     try {
-      const existing = await ensurePlayerInChannel(message, voiceChannel);
+      const existing = await ensurePlayerInChannel(
+        message,
+        voiceChannel
+      );
+
       if (!existing) return;
 
       const result = await player.play(voiceChannel, query, {
@@ -177,40 +218,68 @@ client.on("messageCreate", async (message) => {
 
       if (result?.track) {
         return message.reply({
-          embeds: [replyEmbed("تمت إضافة طلبك", `**${result.track.title}**`)]
+          embeds: [
+            replyEmbed(
+              "تمت إضافة طلبك",
+              `**${result.track.title}**`
+            )
+          ]
         });
       }
-      return message.reply("ما قدرت ألقى الأغنية. جرّب اسمًا أو رابطًا مختلفًا.");
+
+      return message.reply(
+        "ما قدرت ألقى الأغنية. جرّب اسمًا أو رابطًا مختلفًا."
+      );
     } catch (error) {
-      console.error(error);
-      return message.reply("تعذّر تشغيل الأغنية. تأكد من إعدادات البوت والصلاحيات ثم جرّب مرة ثانية.");
+      console.error("Play command error:", error);
+
+      return message.reply(
+        "تعذّر تشغيل الأغنية. راجع سجل الاستضافة لمعرفة السبب."
+      );
     }
   }
 
+  // ط = إيقاف وخروج
   if (command === "ط") {
-    if (!queue) return message.reply("ما فيه تشغيل حالي.");
+    if (!queue) {
+      return message.reply("ما فيه تشغيل حالي.");
+    }
+
     try {
       queue.delete();
+
       savedVoiceChannels.delete(message.guild.id);
       saveState();
-      return message.reply("⏹️ تم إيقاف التشغيل وإخراجي من الروم.");
+
+      return message.reply(
+        "⏹️ تم إيقاف التشغيل وإخراجي من الروم."
+      );
     } catch (error) {
-      console.error(error);
+      console.error("Stop command error:", error);
       return message.reply("ما قدرت أوقف التشغيل.");
     }
   }
 
+  // س = تخطي
   if (command === "س") {
-    if (!queue || !queue.currentTrack) return message.reply("ما فيه أغنية شغّالة عشان أتخطاها.");
+    if (!queue || !queue.currentTrack) {
+      return message.reply(
+        "ما فيه أغنية شغّالة عشان أتخطاها."
+      );
+    }
+
     try {
       queue.node.skip();
       return message.reply("⏭️ تم تخطي الأغنية.");
     } catch (error) {
-      console.error(error);
+      console.error("Skip command error:", error);
       return message.reply("ما قدرت أتخطى الأغنية.");
     }
   }
 });
 
 loadState();
-client.login(TOKEN);
+
+client.login(TOKEN).catch((error) => {
+  console.error("Discord login error:", error);
+});
